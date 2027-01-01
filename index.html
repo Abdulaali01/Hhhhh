@@ -814,7 +814,7 @@ tr.cat-row .time-box { background: #2E7D32; }
 #munTrackView { background:#fff; overflow-x:auto; display:block !important; position:static !important; left:auto !important; width:auto !important; }
 #munTrackView table { --pdf-fs: 11px; }
 #munTrackView h2 { display:none; }
-/* ===== النسخة الخفيفة: يظهر بس «أقل من 48 ساعة» + «تلخيص» + قسم الإرفاق (الباقي مخفي وما ينحذف من الحسابات) ===== */
+/* ===== النسخة الخفيفة ===== */
 .menu-side .mgrp:not(.keepg) { display:none !important; }
 .menu-side .mgrp.keepg > *:not(.keep):not(.mttl) { display:none !important; }
 .menu-side { grid-template-columns: 1fr !important; max-width: 520px; margin: 10px auto !important; }
@@ -6885,7 +6885,7 @@ function exportSupExcel() {
    وكم يوم أخذت من «تاريخ الأنشاء» إلى «تاريخ الحل» (من المرجعي) — بالأيام التقويمية */
 const FP_COLS = [["d0", "في نفس اليوم (أقل من 24 ساعة)"], ["d1", "خلال يومين (24–48 ساعة)"], ["d2", "خلال 3 أيام (48–72 ساعة)"], ["d3", "خلال 4 أيام (72–96 ساعة)"], ["d4", "أكثر من 4 أيام (فوق 96 ساعة)"]];
 /* مستبعد من المعالجة النهائية: «التصنيف التخصصي» = السيارات التالفة */
-const fpExcluded = rec => /سيارات\s*التالف|السيارات\s*التالف/.test(normText(rec.spec || ""));
+const fpExcluded = rec => String(rec.simpleStatus || "").trim() !== "مغلق" || /سيارات\s*التالف|السيارات\s*التالف/.test(normText(rec.spec || ""));
 /* أسباب الإغلاق المحسوبة في المعالجة النهائية:
    «تمت معالجة البلاغ بشكل نهائي» + «البلاغ يتبع لجهة أخرى (خارج النطاق البلدي)» + «البلاغ غير صحيح / خاطئ» */
 const FP_REASON = /معالجه.*نهائي|يتبعلجهه?اخر|غيرصحيح/;
@@ -6897,7 +6897,7 @@ function fullProcMonths() {
   const set = {};
   for (const id in (storedTableMap || {})) {
     const rec = storedTableMap[id], t = lastResult[id];
-    if (!FP_REASON.test(normText((t && t.closeReason) || rec.closeReason || ""))) continue;
+    if (!FP_REASON.test(normText(rec.closeReason || (t && t.closeReason) || ""))) continue;
     if (fpExcluded(rec)) continue;
     if (typeof rec.creationTs === "number" && typeof rec.solvedTs === "number") set[fpMonthKey(rec.creationTs)] = 1;   /* الشهر = شهر «تاريخ الأنشاء» — فتطلع بس أشهر الملف المرجعي المرفق */
   }
@@ -6909,7 +6909,7 @@ function fullProcData(month) {
   let noDates = 0;
   for (const id in (storedTableMap || {})) {
     const rec = storedTableMap[id], t = lastResult[id];
-    const reason = normText((t && t.closeReason) || rec.closeReason || "");
+    const reason = normText(rec.closeReason || (t && t.closeReason) || "");
     if (!FP_REASON.test(reason)) continue;
     if (fpExcluded(rec)) continue;
     if (typeof rec.creationTs !== "number" || typeof rec.solvedTs !== "number") { noDates++; continue; }
@@ -6918,7 +6918,7 @@ function fullProcData(month) {
     const hrs = Math.max(0, (rec.solvedTs - rec.creationTs) / 3600000);
     const days = Math.round(hrs * 10) / 10;   /* ساعات */
     const k = hrs < 24 ? "d0" : hrs < 48 ? "d1" : hrs < 72 ? "d2" : hrs < 96 ? "d3" : "d4";
-    const mun = String((t && t.mun) || rec.mun || "").trim() || "بدون بلدية";
+    const mun = String(rec.mun || (t && t.mun) || "").trim() || "بدون بلدية";
     if (FP_SUM && /^بدون بلدية$|السيل الصغير/.test(mun)) continue;   /* PDF الملخص: بدون «بدون بلدية» و«بلدية السيل الصغير» */
     const R = rows[mun] || (rows[mun] = mk());
     [R, all].forEach(x => { x.total++; x[k]++; x.ids[k].push({ id: id, days: days }); });
@@ -7309,7 +7309,7 @@ function exportProofExcel() {
   const head = refRaw.header.map(cellToText).concat(HX), aoa = [head], ids = Object.keys(refRaw.rows);
   ids.forEach(id => { const r = refRaw.rows[id], rec = M[id] || {}, t = (typeof lastResult !== 'undefined' && lastResult && lastResult[id]) || null, mun = nz(r[mI]), ts = typeof rec.creationTs === 'number' ? rec.creationTs : (rec.creationTs ? Number(rec.creationTs) : 0);
     const pd = PD.find(([re]) => re.test(mun) && !/الصغير/.test(mun)), inP = !!(pd && ts && ts >= new Date(pd[1] + 'T00:00:00').getTime() && ts <= new Date(pd[2] + 'T23:59:59').getTime());
-    const reason = (t && t.closeReason) || rec.closeReason || '', fm = String((t && t.mun) || rec.mun || '').trim() || 'بدون بلدية';
+    const reason = rec.closeReason || (t && t.closeReason) || '', fm = String(rec.mun || (t && t.mun) || '').trim() || 'بدون بلدية';
     const fpIn = FP_REASON.test(normText(reason)) && !fpExcluded(rec) && typeof rec.creationTs === 'number' && typeof rec.solvedTs === 'number' && !/^بدون بلدية$|السيل الصغير/.test(fm);
     const hrs = fpIn ? Math.max(0, (rec.solvedTs - rec.creationTs) / 3600000) : null, ci = hrs == null ? -1 : hrs < 24 ? 0 : hrs < 48 ? 1 : hrs < 72 ? 2 : hrs < 96 ? 3 : 4;
     const rt = normText(rec.rate || ''), rs = !rec.creationTs ? null : /^غير/.test(rt) ? 'غير راضي' : /^راض/.test(rt) ? 'راضي' : null;
@@ -7425,13 +7425,127 @@ function exportFullProcRef(mun, k, month) {
 }
 
 function exportFullProcExcel() {
+  try { return fpProofExcel(); } catch (e) { console.error(e); }
+  return exportFullProcExcelOld();
+}
+/* ملف الإثبات الجديد: 3 صفحات — أرقام الشريحة (معادلات) / البلاغات المحسوبة / المستبعد وسببه */
+function fpProofExcel() {
+  const M = storedTableMap || {}, QN = ['الربع الأول', 'الربع الثاني', 'الربع الثالث', 'الربع الرابع'];
+  const CAT = ['أقل من 24 ساعة', '24–48 ساعة', '48–72 ساعة', '72–96 ساعة'];
+  const p2 = n => String(n).padStart(2, '0'), dt = ts => { const d = new Date(ts); return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+  const inc = [], exc = [];
+  Object.keys(M).forEach(id => {
+    const rec = M[id], t = (typeof lastResult !== 'undefined' && lastResult && lastResult[id]) || null;
+    const reason = String(rec.closeReason || (t && t.closeReason) || '').trim(), mun = String(rec.mun || (t && t.mun) || '').trim() || 'بدون بلدية';
+    const st = String(rec.simpleStatus || '').trim(), hasD = typeof rec.creationTs === 'number' && typeof rec.solvedTs === 'number';
+    const hrs = hasD ? Math.max(0, (rec.solvedTs - rec.creationTs) / 3600000) : null;
+    let why = '';
+    if (/سيارات\s*التالف|السيارات\s*التالف/.test(normText(rec.spec || ''))) why = 'سيارة تالفة';
+    else if (st !== 'مغلق') why = 'غير مغلق (' + (st || 'بدون حالة') + ')';
+    else if (!FP_REASON.test(normText(reason))) why = 'سبب إغلاق آخر';
+    else if (!hasD) why = 'بدون تاريخ إنشاء أو حل';
+    else if (/^بدون بلدية$/.test(mun)) why = 'بدون بلدية';
+    else if (/السيل الصغير/.test(mun)) why = 'السيل الصغير';
+    else if (hrs >= 96) why = 'أكثر من 96 ساعة';
+    const d = typeof rec.creationTs === 'number' ? new Date(rec.creationTs) : null;
+    const q = d ? QN[Math.floor(d.getMonth() / 3)] + ' ' + d.getFullYear() : '', m = d ? fpMonthName(fpMonthKey(rec.creationTs)) : '';
+    const row = [id, mun, q, m, st || '', reason, hasD ? dt(rec.creationTs) : (d ? dt(rec.creationTs) : ''), typeof rec.solvedTs === 'number' ? dt(rec.solvedTs) : '', hrs == null ? '' : Math.round(hrs * 10) / 10];
+    if (why) exc.push(row.concat([why])); else inc.push(row.concat([CAT[hrs < 24 ? 0 : hrs < 48 ? 1 : hrs < 72 ? 2 : 3]]));
+  });
+  const srt = (a, b) => String(a[0]).localeCompare(String(b[0]));
+  inc.sort(srt); exc.sort((a, b) => a[9].localeCompare(b[9], 'ar') || srt(a, b));
+  const BR = { top: { style: 'thin', color: { rgb: '7F8C8D' } }, bottom: { style: 'thin', color: { rgb: '7F8C8D' } }, left: { style: 'thin', color: { rgb: '7F8C8D' } }, right: { style: 'thin', color: { rgb: '7F8C8D' } } };
+  const S = (bg, b, sz) => ({ fill: bg ? { patternType: 'solid', fgColor: { rgb: bg } } : undefined, font: { bold: !!b, sz: sz || 11, color: { rgb: bg === '1E6B3A' ? 'FFFFFF' : '000000' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true, readingOrder: 2 }, border: BR });
+  const TT = { font: { bold: true, sz: 14, color: { rgb: '1E6B3A' } }, alignment: { horizontal: 'right', readingOrder: 2 } };
+  const NT = { font: { sz: 11, color: { rgb: '333333' } }, alignment: { horizontal: 'right', wrapText: true, readingOrder: 2 } };
+  const c = (v, st, f) => { const o = { v: v, t: typeof v === 'number' ? 'n' : 's', s: st }; if (f) o.f = f; return o; };
+  const HD = ['رقم البلاغ', 'البلدية', 'الربع', 'الشهر', 'حالة البلاغ', 'سبب الإغلاق', 'تاريخ الإنشاء', 'تاريخ الحل', 'الساعات'];
+  const listSheet = (title, note, rows, last) => {
+    const data = [[c(title, TT)], [c(note, NT)], HD.concat([last]).map(h => c(h, S('1E6B3A', 1)))];
+    rows.forEach(r => data.push(r.map(v => c(v, S(null)))));
+    const ws = XLSX.utils.aoa_to_sheet(data); ws['!views'] = [{ RTL: true }];
+    ws['!cols'] = [18, 20, 18, 14, 14, 30, 18, 18, 10, 22].map(w => ({ wch: w }));
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 9 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 9 } }];
+    ws['!rows'] = [{ hpt: 24 }, { hpt: 36 }];
+    ws['!autofilter'] = { ref: 'A3:J' + (rows.length + 3) };
+    return ws;
+  };
+  /* الصفحة 1: أرقام الشريحة — كل خانة معادلة COUNTIFS من صفحة «البلاغات المحسوبة» */
+  const qs = [...new Set(inc.map(r => r[2]))].sort((a, b) => { const ya = +a.slice(-4), yb = +b.slice(-4); return ya - yb || QN.indexOf(a.slice(0, -5)) - QN.indexOf(b.slice(0, -5)); });
+  const N = inc.length + 3, RQ = "'البلاغات المحسوبة'!$C$4:$C$" + N, RC = "'البلاغات المحسوبة'!$J$4:$J$" + N;
+  const d1 = [[c('أرقام الشريحة — البلاغات التي تمت معالجتها بشكل كامل', TT)],
+    [c('يُحسب: حالة البلاغ «مغلق» + سبب الإغلاق (معالجة نهائية / يتبع لجهة أخرى / غير صحيح) + خلال 96 ساعة. بدون: السيارات التالفة، السيل الصغير، بدون بلدية. الربع = ربع تاريخ الإنشاء. (حسب تقارير مكين)', NT)],
+    ['الربع'].concat(CAT, ['المجموع']).map(h => c(h, S('1E6B3A', 1)))];
+  const tot = [0, 0, 0, 0];
+  qs.forEach(q => { const v = CAT.map(k => inc.filter(r => r[2] === q && r[9] === k).length); v.forEach((x, i) => tot[i] += x); const R = d1.length + 1;
+    d1.push([c(q, S('EAF2EA', 1))].concat(v.map((x, i) => c(x, S(null), 'COUNTIFS(' + RQ + ',$A' + R + ',' + RC + ',"' + CAT[i] + '")')), [c(v.reduce((a, b) => a + b, 0), S('FEF9E7', 1), 'SUM(B' + R + ':E' + R + ')')])); });
+  const r0 = 4, r1 = d1.length, RT = d1.length + 1, all = tot.reduce((a, b) => a + b, 0);
+  d1.push([c('المجموع', S('D6EAF8', 1, 12))].concat(tot.map((x, i) => { const L = 'BCDE'[i]; return c(x, S('D6EAF8', 1, 12), 'SUM(' + L + r0 + ':' + L + r1 + ')'); }), [c(all, S('F7DC6F', 1, 13), 'SUM(B' + RT + ':E' + RT + ')')]));
+  const pct = all ? Math.round((tot[0] + tot[1]) / all * 1000) / 10 : 0;
+  d1.push([]);
+  d1.push([c('خلال يومين أو أقل', S('EAF2EA', 1)), c(pct / 100, Object.assign(S('F7DC6F', 1, 13), { numFmt: '0.0%' }), '(B' + RT + '+C' + RT + ')/F' + RT), c('= (أقل من 24 ساعة + 24–48 ساعة) ÷ المجموع = (' + tot[0].toLocaleString('en') + ' + ' + tot[1].toLocaleString('en') + ') ÷ ' + all.toLocaleString('en'), NT)]);
+  d1.push([]);
+  d1.push([c('🔎 كيف تتأكد: افتح صفحة «البلاغات المحسوبة» ← فلتر عمود «الربع» وعمود «الفئة» ← عدد الصفوف = الرقم هنا بالضبط.', NT)]);
+  d1.push([c('🚫 البلاغات اللي ما انحسبت وسبب استبعادها في صفحة «المستبعد وسببه».', NT)]);
+  const ws1 = XLSX.utils.aoa_to_sheet(d1); ws1['!views'] = [{ RTL: true }]; ws1['!cols'] = [22, 16, 16, 16, 16, 16, 40].map(w => ({ wch: w }));
+  const L1 = d1.length; ws1['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }, { s: { r: RT + 1, c: 2 }, e: { r: RT + 1, c: 6 } }, { s: { r: L1 - 2, c: 0 }, e: { r: L1 - 2, c: 6 } }, { s: { r: L1 - 1, c: 0 }, e: { r: L1 - 1, c: 6 } }];
+  ws1['!rows'] = [{ hpt: 24 }, { hpt: 40 }];
+  /* الصفحة 3: ملخص أسباب الاستبعاد فوق القائمة */
+  const cnt = {}; exc.forEach(r => { const k = r[9].replace(/ \(.*\)$/, ''); cnt[k] = (cnt[k] || 0) + 1; });
+  const ws3 = listSheet('المستبعد وسببه — ' + exc.length.toLocaleString('en') + ' بلاغ', 'ملخص: ' + Object.keys(cnt).map(k => k + ' ' + cnt[k].toLocaleString('en')).join(' • ') + ' — فلتر عمود «سبب الاستبعاد» للتفاصيل.', exc, 'سبب الاستبعاد');
+  const ws2 = listSheet('البلاغات المحسوبة — ' + inc.length.toLocaleString('en') + ' بلاغ', 'كل بلاغ انحسب في الشريحة. الساعات = تاريخ الحل − تاريخ الإنشاء. فلتر «الربع» و«الفئة» للتأكد من أي رقم.', inc, 'الفئة');
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws1, 'أرقام الشريحة');
+  XLSX.utils.book_append_sheet(wb, ws2, 'البلاغات المحسوبة');
+  XLSX.utils.book_append_sheet(wb, ws3, 'المستبعد وسببه');
+  saveWorkbook(wb, 'إثبات_المعالجة_النهائية.xlsx');
+}
+function exportFullProcExcelOld() {
+  const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+  try { XLSX.utils.book_append_sheet(wb, fullProcQuarterSheet(), "ملخص الأرباع"); } catch (e) {}
   XLSX.utils.book_append_sheet(wb, fullProcSheet(fullProcData()), "الإجمالي");
   if (fpByMonth && fullProcMonths().length) XLSX.utils.book_append_sheet(wb, fullProcMonthsSheet(), "حسب الشهر");
   /* ورقة لكل فترة مع إيضاح حساب فرق الساعات */
   const SH = { d0: "أقل من 24 ساعة", d1: "24 إلى 48 ساعة", d2: "48 إلى 72 ساعة", d3: "72 إلى 96 ساعة", d4: "أكثر من 96 ساعة" };
   FP_COLS.forEach(c => XLSX.utils.book_append_sheet(wb, fullProcBucketSheet(c[0], c[1]), SH[c[0]]));
   saveWorkbook(wb, "المعالجة_النهائية.xlsx");
+}
+/* ورقة «ملخص الأرباع»: كل شهر × كل فئة في جدول واحد + مجموع كل ربع = رقم الشريحة (بدون السيل الصغير وبدون بلدية) */
+function fullProcQuarterSheet() {
+  const D = fullProcData(), K = FP_COLS.map(c => c[0]), LB = FP_COLS.map(c => c[1]);
+  const EX = n => /^بدون بلدية$|السيل الصغير/.test(String(n || '').trim());   /* نفس استبعاد الشريحة */
+  const cnt = {};   /* cnt[month][k] = {all, sl} */
+  D.names.forEach(n => K.forEach(k => (D.rows[n].ids[k] || []).forEach(o => { const m = fpMonthKey(storedTableMap[o.id].creationTs); const z = (cnt[m] = cnt[m] || {}); const c = (z[k] = z[k] || { all: 0, sl: 0 }); c.all++; if (!EX(n)) c.sl++; })));
+  const months = Object.keys(cnt).sort(), g = (m, k, f) => ((cnt[m] || {})[k] || {})[f] || 0;
+  const BR = { top: { style: 'thin', color: { rgb: '9BB59B' } }, bottom: { style: 'thin', color: { rgb: '9BB59B' } }, left: { style: 'thin', color: { rgb: '9BB59B' } }, right: { style: 'thin', color: { rgb: '9BB59B' } } };
+  const S = (bg, fg, b, sz) => ({ fill: bg ? { patternType: 'solid', fgColor: { rgb: bg } } : undefined, font: { bold: !!b, sz: sz || 11, color: { rgb: fg || '000000' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true, readingOrder: 2 }, border: BR });
+  const NT = { font: { italic: true, color: { rgb: '555555' } }, alignment: { horizontal: 'right', wrapText: true, readingOrder: 2 } };
+  const W = 9, data = [], merges = [];
+  const line = (t, st) => { data.push([{ v: t, t: 's', s: st }].concat(Array(W - 1).fill({ v: '', t: 's', s: st }))); merges.push({ s: { r: data.length - 1, c: 0 }, e: { r: data.length - 1, c: W - 1 } }); };
+  line('ملخص الأرباع — البلاغات التي تمت معالجتها بشكل كامل (كل الفئات في جدول واحد)', { font: { bold: true, sz: 14, color: { rgb: '1E6B3A' } }, alignment: { horizontal: 'center', readingOrder: 2 } });
+  line('رقم الربع في الشريحة = مجموع الفئات الأربع (في نفس اليوم + خلال يومين + خلال 3 أيام + خلال 4 أيام) لأشهر الربع — بدون «السيل الصغير» وبدون «بدون بلدية». الشهر = شهر إنشاء البلاغ.', NT);
+  data.push(['الربع', 'الشهر'].concat(LB.slice(0, 4), ['الإجمالي (كل البلديات)', 'منها السيل الصغير / بدون بلدية', '◀ الإجمالي في الشريحة']).map((v, i) => ({ v, t: 's', s: S(i === 8 ? '7D6608' : '1E6B3A', 'FFFFFF', 1) })));
+  const QN = ['الربع الأول', 'الربع الثاني', 'الربع الثالث', 'الربع الرابع'], byQ = {};
+  months.forEach(m => { const d = new Date(m + '-01T00:00:00'), q = d.getFullYear() + '-' + Math.floor(d.getMonth() / 3); (byQ[q] = byQ[q] || []).push(m); });
+  const tot = { c: [0, 0, 0, 0], all: 0, ex: 0, sl: 0, d4: 0 };
+  Object.keys(byQ).sort().forEach(q => {
+    const [yy, qi] = q.split('-').map(Number), qc = [0, 0, 0, 0]; let qa = 0, qs = 0;
+    byQ[q].forEach((m, j) => { const c = K.slice(0, 4).map(k => g(m, k, 'all')), a = c.reduce((x, y) => x + y, 0), sl = K.slice(0, 4).reduce((x, k) => x + g(m, k, 'sl'), 0);
+      c.forEach((v, i) => qc[i] += v); qa += a; qs += sl;
+      data.push([j === 0 ? QN[qi] + ' ' + yy : '', fpMonthName(m)].concat(c, [a, a - sl, sl]).map((v, i) => ({ v, t: typeof v === 'number' ? 'n' : 's', s: S(i === 8 ? 'FEF9E7' : 'FFFFFF', '000000', i < 2 || i === 8) }))); });
+    data.push(['مجموع ' + QN[qi] + ' ' + yy, ''].concat(qc, [qa, qa - qs, qs]).map((v, i) => ({ v, t: typeof v === 'number' ? 'n' : 's', s: S(i === 8 ? 'F7DC6F' : 'D6EAF8', '000000', 1, 12) })));
+    merges.push({ s: { r: data.length - 1, c: 0 }, e: { r: data.length - 1, c: 1 } });
+    qc.forEach((v, i) => tot.c[i] += v); tot.all += qa; tot.sl += qs;
+  });
+  data.push(['مجموع السنة (مجموع الأرباع)', ''].concat(tot.c, [tot.all, tot.all - tot.sl, tot.sl]).map((v, i) => ({ v, t: typeof v === 'number' ? 'n' : 's', s: S(i === 8 ? 'D4AC0D' : 'AED6F1', '000000', 1, 13) })));
+  merges.push({ s: { r: data.length - 1, c: 0 }, e: { r: data.length - 1, c: 1 } });
+  const slC = K.slice(0, 2).reduce((a, k) => a + months.reduce((x, m) => x + g(m, k, 'sl'), 0), 0);
+  data.push([]);
+  line('خلال يومين أو أقل (الشريحة) = (في نفس اليوم + خلال يومين، بدون السيل الصغير وبدون بلدية) ÷ الإجمالي في الشريحة = ' + slC.toLocaleString('en-US') + ' ÷ ' + tot.sl.toLocaleString('en-US') + ' = ' + (tot.sl ? (Math.round(slC / tot.sl * 1000) / 10) : 0) + '%', { font: { bold: true, sz: 12, color: { rgb: '1E6B3A' } }, alignment: { horizontal: 'right', readingOrder: 2 } });
+  line('«أكثر من 4 أيام» ما تدخل في أرقام الشريحة (لها صفحتها لحالها). وكل صفحة فئة في هذا الملف = عمود من أعمدة هذا الجدول.', NT);
+  const ws = XLSX.utils.aoa_to_sheet(data); ws['!merges'] = merges; ws['!views'] = [{ RTL: true }];
+  ws['!cols'] = [18, 16, 13, 13, 13, 13, 16, 16, 18].map(w => ({ wch: w }));
+  return ws;
 }
 /* ورقة: البلاغات اللي انحلت في أقل من 24 ساعة، مع إيضاح حساب فرق الساعات */
 function fullProcBucketSheet(k, label) {
