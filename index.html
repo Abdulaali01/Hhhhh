@@ -2899,6 +2899,7 @@ runButton.addEventListener('click', async () => {
       const refWorkbook = await fileWorkbook(refFile);
       const ref = findSheet(refWorkbook, ['رقم البلاغ'], 'الملف المرجعي');
       const reference = ref.matrix, rr = ref.headerIndex, rh = reference[rr];
+      if ((rh || []).some(h => /حالةالبلاغ\/?بعد|الوقتالمستغرق\/?بالساعات/.test(normText(h).replace(/\s+/g, '')))) throw new Error('⚠️ الملف اللي في خانة «الملف المرجعي» هو ملف السجل. ارفق ملف تقارير مكين (مثل «بلاغات ٢٧») في خانة المرجعي.');
       /* نسخة من صفوف المرجعي كاملة (في الذاكرة) — للتصدير حسب البلدية */
       refRaw = { header: rh.slice(), rows: {}, rowNo: {}, file: (refFile && refFile.name) || '' };
 
