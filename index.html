@@ -3674,8 +3674,12 @@ function xlsxPrintFix(buf) {
     cfb.FullPaths.forEach((pth, i) => { if (!/xl\/worksheets\/sheet\d+\.xml$/.test(pth)) return; const f = cfb.FileIndex[i];
       let x = new TextDecoder().decode(f.content);
       if (!/<sheetPr/.test(x)) x = x.replace(/(<worksheet[^>]*>)/, '$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
-      x = x.replace(/<pageSetup[^>]*\/>/, '');
-      x = /<pageMargins[^>]*\/>/.test(x) ? x.replace(/(<pageMargins[^>]*\/>)/, '$1<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>') : x.replace('</sheetData>', '</sheetData><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>');
+      /* ترتيب عناصر الورقة لازم يكون صحيح وإلا Excel يقول «فيه مشكلة»: pageMargins + pageSetup بعد autoFilter و mergeCells */
+      const pmX = (x.match(/<pageMargins[^>]*\/>/) || ['<pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'])[0];
+      x = x.replace(/<pageSetup[^>]*\/>/g, '').replace(/<pageMargins[^>]*\/>/g, '');
+      const ins = pmX + '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>';
+      const mt = x.match(/<(headerFooter|rowBreaks|colBreaks|customProperties|cellWatches|ignoredErrors|smartTags|drawing|legacyDrawing|picture|oleObjects|controls|webPublishItems|tableParts|extLst)[\s>\/]/);
+      x = mt ? x.slice(0, mt.index) + ins + x.slice(mt.index) : x.replace('</worksheet>', ins + '</worksheet>');
       f.content = new TextEncoder().encode(x); f.size = f.content.length; });
     return C.write(cfb, { type: 'array', fileType: 'zip', compression: true }); } catch (e) { return buf; }
 }
@@ -5306,7 +5310,7 @@ function tcRows(C) {
       const at = typeof st.refTs === 'number' ? st.refTs : null, open = !!st.open;
       const hrs = open ? (at ? Math.max(0, (now - at) / 3600000) : +st.hours || 0) : (+st.hours || 0);
       out.push({ k: id + '|' + (at || '') + '|' + from, id: id, g: g, mun: String(t.mun || rec.mun || '').trim(), from: from, to: open ? '' : to,
-        at: at, out: open ? null : (at != null ? at + hrs * 3600000 : null), h: Math.round(hrs * 100) / 100, open: open, st: String(t.simple || '').trim() });   /* كله من السجل */
+        at: at, out: open ? null : (at != null ? at + hrs * 3600000 : null), h: Math.round(hrs * 100) / 100, open: open, row: st.ri != null ? st.ri + 1 : '', st: String(t.simple || '').trim() });   /* كله من السجل */
     });
   }
   return out;
@@ -5338,17 +5342,17 @@ async function tcExcel(which) {
   const mk = (g, closed) => {
     const R = L.filter(x => x.g === g && ((stNow(x) === 'مغلق') === closed)).sort((a, b) => mu(a.mun).localeCompare(mu(b.mun), 'ar') || (a.at || 0) - (b.at || 0));
     const title = (g === 'c' ? 'إدارة النظافة' : 'الإدارات الأخرى') + ' — ' + (closed ? 'مغلقة' : 'مفتوحة') + ' — ' + R.length.toLocaleString('en') + ' بلاغ';
-    const note = g === 'c' ? 'البلاغات اللي انتظرت «' + C.name + '» وهي عند إدارة النظافة (حسب السجل). «حالته الآن» من عمود «حالة البلاغ» في السجل.' : 'البلاغات اللي انتظرت «' + C.name + '» عند إدارة ثانية وبعدها أُحيلت لإدارة النظافة (حسب السجل). «حالته الآن» من عمود «حالة البلاغ» في السجل.';
-    const HD = ['رقم البلاغ', 'البلدية', 'كان عند', 'دخل الانتظار', g === 'c' ? 'خرج من الانتظار' : 'أُحيل للنظافة', 'راح إلى', 'مكث في الانتظار (س)', 'حالته الآن'];
+    const note = g === 'c' ? 'البلاغات اللي انتظرت «' + C.name + '» وهي عند إدارة النظافة (حسب السجل). «حالته الآن» من عمود «حالة البلاغ» في السجل. «رقم الصف» = صف الإجراء اللي طلّع البلاغ من الانتظار.' : 'البلاغات اللي انتظرت «' + C.name + '» عند إدارة ثانية وبعدها أُحيلت لإدارة النظافة (حسب السجل). «حالته الآن» من عمود «حالة البلاغ» في السجل. «رقم الصف» = صف الإجراء اللي طلّع البلاغ من الانتظار.';
+    const HD = ['رقم البلاغ', 'رقم الصف في السجل', 'البلدية', 'كان عند', 'دخل الانتظار', g === 'c' ? 'خرج من الانتظار' : 'أُحيل للنظافة', 'راح إلى', 'مكث في الانتظار (س)', 'حالته الآن'];
     const data = [[cv(title, TT)], [cv(note, NT)], HD.map(h => cv(h, S('1E6B3A', 1, 'FFFFFF')))];
-    R.forEach(x => data.push([x.id, mu(x.mun), sh(x.from), x.at ? fmtDateTime(x.at) : '—', x.open ? 'ما زال ينتظر' : (x.out ? fmtDateTime(x.out) : '—'), x.open ? '—' : sh(x.to), x.h, stNow(x) || '—'].map((v, i) => cv(v, S(i === 6 && x.h >= 24 ? 'FDEBD0' : null, i === 0 || i === 6)))));
+    R.forEach(x => data.push([x.id, x.row || '—', mu(x.mun), sh(x.from), x.at ? fmtDateTime(x.at) : '—', x.open ? 'ما زال ينتظر' : (x.out ? fmtDateTime(x.out) : '—'), x.open ? '—' : sh(x.to), x.h, stNow(x) || '—'].map((v, i) => cv(v, S(i === 7 && x.h >= 24 ? 'FDEBD0' : null, i === 0 || i === 1 || i === 7)))));
     if (R.length) { const hs = R.map(x => x.h); data.push([cv('المتوسط: ' + (hs.reduce((a, b) => a + b, 0) / hs.length).toFixed(1) + ' س • الأكثر: ' + Math.max.apply(null, hs).toFixed(1) + ' س • أكثر من 24 ساعة: ' + hs.filter(h => h >= 24).length, NT)]); }
     const ws = XLSX.utils.aoa_to_sheet(data); ws['!views'] = [{ RTL: true }];
-    ws['!cols'] = [20, 16, 22, 18, 18, 22, 14, 16].map(w => ({ wch: w }));
+    ws['!cols'] = [20, 12, 16, 22, 18, 18, 22, 14, 16].map(w => ({ wch: w }));
     const last = data.length - 1;
-    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 7 } }].concat(R.length ? [{ s: { r: last, c: 0 }, e: { r: last, c: 7 } }] : []);
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }].concat(R.length ? [{ s: { r: last, c: 0 }, e: { r: last, c: 8 } }] : []);
     ws['!rows'] = [{ hpt: 24 }, { hpt: 32 }];
-    if (R.length) ws['!autofilter'] = { ref: 'A3:H' + (R.length + 3) };
+    if (R.length) ws['!autofilter'] = { ref: 'A3:I' + (R.length + 3) };
     return ws;
   };
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; wb.__print = true;
