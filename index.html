@@ -866,6 +866,8 @@ tr.cat-row .time-box { background: #2E7D32; }
     <button class="btn-main" style="background:linear-gradient(135deg,#0e4d64,#2e86ab);" onclick="toggleVR()">⏪ أُغلقت في وقتها وأُعيدت من التحقق</button>
     <button class="btn-main" style="background:linear-gradient(135deg,#0b5345,#17a589);" onclick="toggleTP()">⏱️ الواردة من إدارات أخرى بوقت ضيق</button>
     <button class="btn-main keep" style="background:linear-gradient(135deg,#1a5276,#2e86c1);" onclick="toggleRP()">📑 إثبات نقاط الرد (المتأخر من الواردة من إدارات أخرى)</button>
+    <button class="btn-excel keep" onclick="tcExcel('tc')">🏷️ بانتظار تغيير التصنيف (Excel محفوظ)</button>
+    <button class="btn-excel keep" onclick="tcExcel('td')">🏷️ معلق - تحديد الإدارة المعنية (Excel محفوظ)</button>
     <button class="btn-main" style="background:linear-gradient(135deg,#4a235a,#a569bd);" onclick="toggleFT()">📎 تتبع من ملف</button>
     <button class="btn-main" style="background:linear-gradient(135deg,#7c2d12,#d97706);" onclick="openCars()">🚗 السيارات التالفة المفتوحة</button>
     <label class="btn-main" style="background:linear-gradient(135deg,#9a3412,#f59e0b);cursor:pointer;" title="ارفق تقرير السيارات التالفة (يعتمد عليه + السجل)">📎 ارفاق ملف السيارات<input type="file" id="carFile" accept=".xlsx,.xls,.csv" onchange="openCarsFile(this)" style="display:none;"></label>
@@ -1060,6 +1062,7 @@ tr.cat-row .time-box { background: #2E7D32; }
     <button class="btn-pdf" onclick="exportFullProcPDF()">📄 PDF المعالجة النهائية</button>
     <button class="btn-pdf" style="background:linear-gradient(135deg,#1e6b3a,#52be80);" onclick="exportFullProcSumPDF()">📄 PDF الملخص والرسوم</button>
     <button class="btn-pdf" style="background:linear-gradient(135deg,#b7472a,#e8743b);" onclick="exportFullProcSumPPTX()">📊 PowerPoint الملخص والرسوم</button>
+    <button class="btn-pdf" style="background:linear-gradient(135deg,#7d6608,#d4ac0d);" onclick="exportFullProcSumPPTXOld()">📊 PowerPoint الملخص (القديم)</button>
     <button class="btn-excel" style="background:linear-gradient(135deg,#145a32,#27ae60);" onclick="exportProofExcel()">📗 Excel إثبات الملخص</button>
     <button class="btn-excel" onclick="exportFullProcExcel()">📗 Excel المعالجة النهائية</button>
     <button class="btn-all" id="fpMonthBtn" onclick="toggleFullProcMonths()">📅 كل شهر لوحده</button>
@@ -3265,6 +3268,7 @@ runButton.addEventListener('click', async () => {
 
     msg += ok ? " — وتم الحفظ في المتصفح." : " — ⚠️ لم يتم الحفظ في المتصفح (البيانات كبيرة) — التحليل معروض عادي، بس «عرض المحفوظ» ما بيرجّعه.";
     setStatus(msg, ok ? 'success' : 'error');
+    try { tcAuto(); } catch (e) {}   /* حفظ «بانتظار تغيير التصنيف» من السجل */
   } catch (err) {
     const m = "⚠️ " + (err && err.message ? err.message : err);
     setStatus(m, 'error');
@@ -5282,7 +5286,81 @@ async function otEaSave(R) {
 }
 /* حفظ تلقائي مرة وحدة لكل رفع ملفات (كل البلديات، بدون فلتر 48) */
 let OT_EA_SIG = '';
+/* ===== بانتظار تغيير التصنيف (حسب السجل) — حفظ دائم بدون تكرار + Excel بأربع صفحات ===== */
+const TC_KEY = 'tcWait_v1'; let TC_SIG = '';
+const TC_CFG = {
+  tc: { key: 'tcWait_v1', re: /بانتظار\s*تغي?ير\s*التصنيف/, name: 'تغيير التصنيف', file: 'بانتظار_تغيير_التصنيف.xlsx' },
+  td: { key: 'tdWait_v1', re: /تحديد\s*الإدارة\s*المعنية/, name: 'تحديد الإدارة المعنية', file: 'معلق_تحديد_الإدارة_المعنية.xlsx' } };
+const tcIsWait = s => TC_CFG.tc.re.test(String(s || ''));
+const tcNZ = s => /نظافة/.test(String(s || ''));
+function tcRows(C) {
+  C = C || TC_CFG.tc;
+  const out = [], now = Date.now();
+  for (const id in (lastResult || {})) {
+    const t = lastResult[id], rec = (storedTableMap && storedTableMap[id]) || {};
+    (t.steps || []).forEach(st => {
+      if (st.alert) return;
+      if (!C.re.test(String(st.text || '').split('\n')[0])) return;
+      const from = String(st.dept || '').trim(), to = String(st.deptTo || '').trim();
+      const g = tcNZ(from) ? 'c' : tcNZ(to) ? 'x' : ''; if (!g) return;
+      const at = typeof st.refTs === 'number' ? st.refTs : null, open = !!st.open;
+      const hrs = open ? (at ? Math.max(0, (now - at) / 3600000) : +st.hours || 0) : (+st.hours || 0);
+      out.push({ k: id + '|' + (at || '') + '|' + from, id: id, g: g, mun: String(t.mun || rec.mun || '').trim(), from: from, to: open ? '' : to,
+        at: at, out: open ? null : (at != null ? at + hrs * 3600000 : null), h: Math.round(hrs * 100) / 100, open: open, st: String(t.simple || '').trim() });   /* كله من السجل */
+    });
+  }
+  return out;
+}
+async function tcSave(R, C) {
+  C = C || TC_CFG.tc;
+  try { const W = (await kvGet(C.key)) || {}, now = Date.now(); let nw = 0;
+    R.forEach(x => { const o = W[x.k]; if (!o) nw++; W[x.k] = Object.assign({}, x, { first: o ? o.first : now, last: now }); });
+    await kvPut(C.key, W); return { n: Object.keys(W).length, nw: nw }; } catch (e) { return null; }
+}
+function tcAuto() {
+  const n = Object.keys(lastResult || {}).length; if (!n) return;
+  const sig = n + '|' + Object.keys(lastResult)[0] + '|' + Object.keys(storedTableMap || {}).length; if (sig === TC_SIG) return; TC_SIG = sig;
+  tcSave(tcRows(TC_CFG.tc), TC_CFG.tc).then(() => tcSave(tcRows(TC_CFG.td), TC_CFG.td));
+}
+async function tcExcel(which) {
+  const C = TC_CFG[which] || TC_CFG.tc;
+  let W = {}; try { W = (await kvGet(C.key)) || {}; } catch (e) {}
+  if (lastResult && Object.keys(lastResult).length) { const r = await tcSave(tcRows(C), C); if (r) try { W = (await kvGet(C.key)) || W; } catch (e) {} }
+  const L = Object.keys(W).map(k => W[k]); if (!L.length) { showToast('ما فيه شي محفوظ — ارفق السجل أول'); return; }
+  const stNow = x => { const t = lastResult && lastResult[x.id]; return String((t && t.simple) || x.st || '').trim(); };   /* «حالة البلاغ» من السجل */
+  const mu = m => String(m || '').replace(/^بلدية\s*/, '').replace(/\s*الفرعية$/, '') || '—';
+  const sh = s => String(s || '').replace(/^الإدارة العامة لل/, 'ال').replace(/^الإدارة العامة ل?/, '') || '—';
+  const BR = { top: { style: 'thin', color: { rgb: '888888' } }, bottom: { style: 'thin', color: { rgb: '888888' } }, left: { style: 'thin', color: { rgb: '888888' } }, right: { style: 'thin', color: { rgb: '888888' } } };
+  const S = (bg, b, fg) => ({ fill: bg ? { patternType: 'solid', fgColor: { rgb: bg } } : undefined, font: { bold: !!b, sz: 11, color: { rgb: fg || '000000' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true, readingOrder: 2 }, border: BR });
+  const TT = { font: { bold: true, sz: 14, color: { rgb: '1E6B3A' } }, alignment: { horizontal: 'right', readingOrder: 2 } };
+  const NT = { font: { sz: 11, color: { rgb: '333333' } }, alignment: { horizontal: 'right', wrapText: true, readingOrder: 2 } };
+  const cv = (v, s) => ({ v: v, t: typeof v === 'number' ? 'n' : 's', s: s });
+  const mk = (g, closed) => {
+    const R = L.filter(x => x.g === g && ((stNow(x) === 'مغلق') === closed)).sort((a, b) => mu(a.mun).localeCompare(mu(b.mun), 'ar') || (a.at || 0) - (b.at || 0));
+    const title = (g === 'c' ? 'إدارة النظافة' : 'الإدارات الأخرى') + ' — ' + (closed ? 'مغلقة' : 'مفتوحة') + ' — ' + R.length.toLocaleString('en') + ' بلاغ';
+    const note = g === 'c' ? 'البلاغات اللي انتظرت «' + C.name + '» وهي عند إدارة النظافة (حسب السجل). «حالته الآن» من عمود «حالة البلاغ» في السجل.' : 'البلاغات اللي انتظرت «' + C.name + '» عند إدارة ثانية وبعدها أُحيلت لإدارة النظافة (حسب السجل). «حالته الآن» من عمود «حالة البلاغ» في السجل.';
+    const HD = ['رقم البلاغ', 'البلدية', 'كان عند', 'دخل الانتظار', g === 'c' ? 'خرج من الانتظار' : 'أُحيل للنظافة', 'راح إلى', 'مكث في الانتظار (س)', 'حالته الآن'];
+    const data = [[cv(title, TT)], [cv(note, NT)], HD.map(h => cv(h, S('1E6B3A', 1, 'FFFFFF')))];
+    R.forEach(x => data.push([x.id, mu(x.mun), sh(x.from), x.at ? fmtDateTime(x.at) : '—', x.open ? 'ما زال ينتظر' : (x.out ? fmtDateTime(x.out) : '—'), x.open ? '—' : sh(x.to), x.h, stNow(x) || '—'].map((v, i) => cv(v, S(i === 6 && x.h >= 24 ? 'FDEBD0' : null, i === 0 || i === 6)))));
+    if (R.length) { const hs = R.map(x => x.h); data.push([cv('المتوسط: ' + (hs.reduce((a, b) => a + b, 0) / hs.length).toFixed(1) + ' س • الأكثر: ' + Math.max.apply(null, hs).toFixed(1) + ' س • أكثر من 24 ساعة: ' + hs.filter(h => h >= 24).length, NT)]); }
+    const ws = XLSX.utils.aoa_to_sheet(data); ws['!views'] = [{ RTL: true }];
+    ws['!cols'] = [20, 16, 22, 18, 18, 22, 14, 16].map(w => ({ wch: w }));
+    const last = data.length - 1;
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 7 } }].concat(R.length ? [{ s: { r: last, c: 0 }, e: { r: last, c: 7 } }] : []);
+    ws['!rows'] = [{ hpt: 24 }, { hpt: 32 }];
+    if (R.length) ws['!autofilter'] = { ref: 'A3:H' + (R.length + 3) };
+    return ws;
+  };
+  const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; wb.__print = true;
+  XLSX.utils.book_append_sheet(wb, mk('c', false), 'النظافة — مفتوحة');
+  XLSX.utils.book_append_sheet(wb, mk('c', true), 'النظافة — مغلقة');
+  XLSX.utils.book_append_sheet(wb, mk('x', false), 'الأخرى — مفتوحة');
+  XLSX.utils.book_append_sheet(wb, mk('x', true), 'الأخرى — مغلقة');
+  saveWorkbook(wb, C.file);
+  showToast('💾 المحفوظ: ' + L.length.toLocaleString('en') + ' حالة انتظار');
+}
 function otEaAuto() {
+  try { tcAuto(); } catch (e) {}
   try { const n = Object.keys(lastResult || {}).length, m = Object.keys(storedTableMap || {}).length; if (!n || !m) return;
     const sig = n + '|' + m + '|' + Object.keys(lastResult)[0]; if (sig === OT_EA_SIG) return; OT_EA_SIG = sig;
     const sv = [OT_MODE, OT_48, U48_MUN]; OT_MODE = 'c'; OT_48 = false; U48_MUN = '';
@@ -7123,6 +7201,21 @@ function fullProcSumHTML() {
   for (let i = 0; i < boxes.length; i += 2) h += '<tr><td style="vertical-align:top;border:none;padding:0;">' + boxes[i] + '</td><td style="vertical-align:top;border:none;padding:0;">' + (boxes[i + 1] || '') + '</td></tr>';
   return h + '</table>';
 }
+/* النسخة القديمة (الجدول + الرسوم ثلاثية الأبعاد لكل ربع) — لزر «PowerPoint الملخص (القديم)» */
+function fullProcSumHTMLOld() {
+  const D = fullProcData();
+  let h = '<h2 style="text-align:center;color:#2c3e50;font-size:16px;margin:0 0 8px;">بيان بالبلاغات التي تمت معالجتها بشكل كامل بناءً على فترات الأزمنة المعيارية</h2>';
+  FP_NO_LAST = true; try { h += fullProcTable(D, null); } finally { FP_NO_LAST = false; }
+  const ms = fullProcMonths(); if (!ms.length) return h;
+  let maxT = 0; ms.forEach(m => { const X = fullProcData(m).all; FP_COLS.forEach(c => { maxT = Math.max(maxT, X[c[0]]); }); });
+  const L = ['نفس اليوم', 'خلال يومين', 'خلال 3 أيام', 'خلال 4 أيام', 'أكثر من 4 أيام'], C = ['#1D9E75', '#5DCAA5', '#EF9F27', '#D85A30', '#A32D2D'];
+  const boxes = []; for (let i = 0; i < ms.length; i += 3) boxes.push(fullProc3DBox(ms.slice(i, i + 3), maxT));
+  h += '<div class="pdf-newpage"></div><h2 style="text-align:center;color:#1e6b3a;font-size:18px;margin:0 0 6px;">البلاغات اللي تمت معالجتها بشكل كامل (الإجمالي)</h2>' +
+    '<div style="text-align:center;margin:0 0 8px;">' + L.map((t, j) => '<span style="display:inline-flex;align-items:center;gap:5px;margin:0 9px;font-size:13px;color:#1f3445;"><span style="display:inline-block;width:13px;height:13px;border-radius:3px;background:' + C[j] + ' !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;"></span>' + t + '</span>').join('') + '</div>' +
+    '<table style="width:100%;border-collapse:separate;border-spacing:10px;table-layout:fixed;direction:rtl;">';
+  for (let i = 0; i < boxes.length; i += 2) h += '<tr><td style="vertical-align:top;border:none;padding:0;">' + boxes[i] + '</td><td style="vertical-align:top;border:none;padding:0;">' + (boxes[i + 1] || '') + '</td></tr>';
+  return h + '</table>';
+}
 function exportFullProcSumPDFOld() {
   const h = natBuild(function () { FP_SUM = true; let x; try { x = fullProcSumHTML(); } finally { FP_SUM = false; }
     return x + '<div class="pdf-newpage"></div>' + svHTML() + (hoodsHTML() ? '<div class="pdf-newpage"></div>' + hoodsHTML() : '') + '<div class="pdf-newpage"></div>' + growthHTML() + '<div class="pdf-newpage"></div>' + carGrowthHTML(); });
@@ -7384,9 +7477,52 @@ async function exportFullProcSumPDF() {
   } catch (e) { if (e && e.code) downloadError(e); else showToast("⚠️ ما قدرت أجهّز PDF: " + ((e && e.message) || e)); }
   finally { box.remove(); }
 }
+/* الاستبيان بالشكل القديم (بطاقات الأسئلة حسب الربع + «تقييم العملاء حسب الربع») — للملخص القديم */
+function svHTMLOld() {
+  if (storedTableMap && !Object.values(storedTableMap).some(r => r && r.sv)) return '<div style="padding:12px;border:1px dashed #1f618d;border-radius:8px;background:#eaf2f8;text-align:center;">📋 الاستبيان يحتاج الملف المرجعي يتقرا من جديد: ارفق الملف المرجعي واضغط «💾 إنشاء وحفظ».</div>';
+  const Q = svData(); if (!Q.length) return '<p style="text-align:center;color:#888;">ما فيه ردود استبيان في الملف المرجعي.</p>';
+  const multiY = new Set(Q.map(o => o.y)).size > 1, PX = '-webkit-print-color-adjust:exact;print-color-adjust:exact;';
+  const qTag = (o, fs) => '<span style="display:inline-block;background:' + SV_QCOL[o.q] + ' !important;color:#fff !important;border-radius:6px;padding:1px 9px;font-weight:bold;font-size:' + (fs || 12) + 'px;' + PX + '">Q' + (o.q + 1) + '</span>';
+  const mn = o => SV_MN[o.q] + (multiY ? ' ' + o.y : '');
+  /* القوس مقسّم بنفس ألوان وتوزيع الشريط اللي تحته، والرقم = نسبة الرضا */
+  const gauge = v => { const n = v.reduce((a, b) => a + b, 0) || 1, p = (v[0] + v[1]) / n * 100, R = 38, pt = a => [(50 + R * Math.cos(a)).toFixed(1), (50 + R * Math.sin(a)).toFixed(1)], col = p >= 80 ? '#0F6E56' : '#BA7517';
+    let s = 0, arcs = '';
+    [4, 3, 2, 1, 0].forEach(i => { if (!v[i]) return; const a0 = Math.PI + Math.PI * s / n; s += v[i]; const a1 = Math.PI + Math.PI * s / n, [x0, y0] = pt(a0), [x1, y1] = pt(a1);
+      arcs += '<path d="M' + x0 + ',' + y0 + ' A' + R + ',' + R + ' 0 0 1 ' + x1 + ',' + y1 + '" stroke="' + SV_COL[i] + '" stroke-width="10" fill="none"/>'; });
+    return '<svg viewBox="0 0 100 58" width="86" height="50" xmlns="http://www.w3.org/2000/svg">' + arcs +
+      '<text x="50" y="46" text-anchor="middle" font-size="17" font-weight="bold" fill="' + col + '" font-family="Tahoma">' + Math.round(p) + '%</text></svg>'; };
+  const bar = v => { const tot = v.reduce((a, b) => a + b, 0) || 1; return '<div style="display:flex;direction:ltr;height:14px;border-radius:7px;overflow:hidden;flex:1;">' + [4, 3, 2, 1, 0].map(i => '<div style="width:' + (v[i] / tot * 100).toFixed(1) + '%;background:' + SV_COL[i] + ' !important;' + PX + '"></div>').join('') + '</div>'; };
+  const card = ([q, t, ic]) => { const gs = Q.map(o => { const v = o[q], n = v.reduce((a, b) => a + b, 0), p = n ? (v[0] + v[1]) / n * 100 : 0;
+      return '<div style="text-align:center;flex:1;">' + qTag(o) + '<div style="font-size:9.5px;color:#888;margin:1px 0 -2px;">' + mn(o) + '</div>' + (n ? gauge(v) : '<div style="height:50px;line-height:50px;color:#bbb;font-size:11px;">ما فيه ردود</div>') + '</div>'; }).join('');
+    const rows = Q.map(o => { const n = o[q].reduce((a, b) => a + b, 0); return '<div style="display:flex;align-items:center;gap:8px;margin:5px 0;"><span style="width:34px;text-align:center;">' + qTag(o, 11) + '</span>' + bar(o[q]) + '<span style="width:62px;font-size:10px;color:#888;text-align:left;">' + n + ' رد</span></div>'; }).join('');
+    return '<div style="flex:1 1 46%;min-width:46%;background:#fff !important;border-radius:16px;padding:10px 14px;box-shadow:0 8px 20px rgba(31,52,69,.14);border-top:5px solid #1D9E75;' + PX + '">' +
+      '<div style="font-weight:bold;color:#1f3445;font-size:15px;margin-bottom:4px;"><span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;border-radius:50%;background:#E1F5EE !important;margin-left:8px;font-size:14px;' + PX + '">' + ic + '</span>' + t + '</div>' +
+      '<div style="display:flex;gap:4px;margin-bottom:4px;">' + gs + '</div>' + rows + '</div>'; };
+  const lg = ['راض تماما / جهد منخفض تماما', 'راض / جهد منخفض', 'محايد', 'غير راض / جهد عالي', 'غير راض تماما / جهد عالي جدا'].map((n, i) => '<span style="display:inline-block;margin:0 8px;"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + SV_COL[i] + ' !important;vertical-align:-2px;margin-left:5px;' + PX + '"></span>' + n + '</span>').join('');
+  let h = '<div class="pdf-keep" style="direction:rtl;background:#f7faf8 !important;padding:14px 16px;border-radius:12px;' + PX + '">' +
+    '<div style="text-align:center;font-size:11.5px;color:#2C2C2A;margin-bottom:10px;">' + lg + '</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:14px;">' + SV_Q.map(card).join('') + '</div>';
+  /* لوحة «تقييم العملاء حسب الربع» من عمود التقييم */
+  const sat = Q.reduce((a, o) => a + o.sat, 0), uns = Q.reduce((a, o) => a + o.uns, 0), tot = sat + uns, ps = tot ? sat / tot * 100 : 0;
+  if (tot) {
+    const qs = Q.filter(o => o.sat + o.uns).map(o => { const n = o.sat + o.uns, p = o.sat / n * 100;
+      return '<div style="flex:1;background:rgba(255,255,255,.08) !important;border-radius:12px;padding:6px 8px;text-align:center;' + PX + '">' + qTag(o) + '<div style="font-size:9.5px;color:#b8c7d3;">' + mn(o) + '</div>' +
+        '<div style="display:flex;direction:ltr;height:10px;border-radius:5px;overflow:hidden;margin:5px 0;"><div style="width:' + (100 - p).toFixed(1) + '%;background:#E24B4A !important;' + PX + '"></div><div style="width:' + p.toFixed(1) + '%;background:#5DCAA5 !important;' + PX + '"></div></div>' +
+        '<div style="display:flex;justify-content:space-between;font-size:11px;"><span style="color:#9FE1CB;font-weight:bold;">😊 ' + o.sat + ' (' + Math.round(p) + '%)</span><span style="color:#F7C1C1;font-weight:bold;">☹ ' + o.uns + '</span></div></div>'; }).join('');
+    h += '<div style="margin-top:12px;border-radius:18px;padding:12px 18px;background:linear-gradient(135deg,#0b2a3a 0%,#123f55 55%,#0F6E56 100%) !important;color:#fff;box-shadow:0 10px 24px rgba(11,42,58,.35);' + PX + '">' +
+      '<div style="text-align:center;font-size:17px;font-weight:bold;color:#fff;margin-bottom:6px;">تقييم العملاء حسب الربع</div>' +
+      '<div style="display:flex;align-items:center;gap:18px;"><div style="text-align:center;min-width:130px;"><div style="font-size:44px;font-weight:bold;line-height:1.1;color:#fff;">' + Math.round(ps) + '%</div></div>' +
+      '<div style="flex:1;"><div style="display:flex;gap:12px;margin-bottom:6px;">' +
+      '<div style="flex:1;background:rgba(93,202,165,.18) !important;border:1px solid rgba(93,202,165,.6);border-radius:12px;padding:6px 10px;' + PX + '"><span style="font-size:30px;vertical-align:middle;">😊</span> <span style="display:inline-block;vertical-align:middle;margin-right:8px;"><span style="display:block;font-size:12px;color:#9FE1CB;">راضي</span><span style="display:block;font-size:26px;font-weight:bold;color:#fff;">' + sat + '</span></span></div>' +
+      '<div style="flex:1;background:rgba(226,75,74,.18) !important;border:1px solid rgba(226,75,74,.6);border-radius:12px;padding:6px 10px;' + PX + '"><span style="font-size:30px;vertical-align:middle;">☹️</span> <span style="display:inline-block;vertical-align:middle;margin-right:8px;"><span style="display:block;font-size:12px;color:#F7C1C1;">غير راضي</span><span style="display:block;font-size:26px;font-weight:bold;color:#fff;">' + uns + '</span></span></div></div>' +
+      '<div style="display:flex;direction:ltr;height:16px;border-radius:8px;overflow:hidden;"><div style="width:' + (100 - ps).toFixed(1) + '%;background:linear-gradient(90deg,#A32D2D,#E24B4A) !important;' + PX + '"></div><div style="width:' + ps.toFixed(1) + '%;background:linear-gradient(90deg,#5DCAA5,#1D9E75) !important;' + PX + '"></div></div></div></div>' +
+      '<div style="display:flex;gap:10px;margin-top:10px;">' + qs + '</div></div>';
+  }
+  return h + '</div>';
+}
 function exportFullProcSumPPTXOld() {
-  const h = natBuild(function () { FP_SUM = true; let x; try { x = fullProcSumHTML(); } finally { FP_SUM = false; }
-    return x + '<div class="pdf-newpage"></div>' + svHTML() + (hoodsHTML() ? '<div class="pdf-newpage"></div>' + hoodsHTML() : '') + '<div class="pdf-newpage"></div>' + growthHTML() + '<div class="pdf-newpage"></div>' + carGrowthHTML(); });
+  const h = natBuild(function () { FP_SUM = true; let x; try { x = fullProcSumHTMLOld(); } finally { FP_SUM = false; }
+    return x + '<div class="pdf-newpage"></div>' + svHTMLOld() + '<div class="pdf-newpage"></div>' + growthHTML() + '<div class="pdf-newpage"></div>' + carGrowthHTML(); });
   document.getElementById('pdfPrintArea').innerHTML = '<div class="pdf-summary">' + h + '</div>';
   setTimeout(function () { printOrPDF("الملخص_والرسوم.pptx", { nat: true, pptx: true }); }, 300);
 }
