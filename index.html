@@ -2931,8 +2931,10 @@ runButton.addEventListener('click', async () => {
       const hoodRef = rh.map(normText).findIndex(x => /^(ال)?(حي|حى|احياء|اسمالحي|اسمالحى)$/.test(x));   /* للأحياء (يتخزّن مع المحفوظ) */
       levelReference = optionalColumn(rh, 'مستوى اتفاقية الخدمة', ['مستوى اتفاقيه الخدمه', 'مستوى الخدمة', 'اتفاقية الخدمة', 'حالة الالتزام', 'الالتزام']);
 
+      let refAllN = 0;   /* عدد كل بلاغات الملف المرجعي كاملًا — لأول شريحة في التقرير الجديد */
       for (let i = rr + 1; i < reference.length; i++) {
         const row = reference[i] || [];
+        if (String(cell(row, idReference) || '').trim()) { refAllN++; refRaw.total = refAllN; }
         const id = cleanId(cell(row, idReference));
         if (!id) continue;
         if (catReference >= 0 && cell(row, catReference)) refCat.set(id, cell(row, catReference));
@@ -5355,7 +5357,7 @@ async function tcExcel(which) {
     if (R.length) ws['!autofilter'] = { ref: 'A3:I' + (R.length + 3) };
     return ws;
   };
-  const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; wb.__print = true;
+  const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };   /* بدون تعديل ملف الطباعة — نفس طريقة ملفات الإثبات اللي تفتح عادي */
   XLSX.utils.book_append_sheet(wb, mk('c', false), 'النظافة — مفتوحة');
   XLSX.utils.book_append_sheet(wb, mk('c', true), 'النظافة — مغلقة');
   XLSX.utils.book_append_sheet(wb, mk('x', false), 'الأخرى — مفتوحة');
@@ -7388,7 +7390,8 @@ function taifData() {
   const dl = (a1, a2) => { const d1 = new Date(a1 + 'T00:00:00'), d2 = new Date(a2 + 'T00:00:00'); return d1.getDate() + ' ' + TD_AR_M[d1.getMonth()] + ' – ' + d2.getDate() + ' ' + TD_AR_M[d2.getMonth()]; };
   const per = []; H.PDEF.forEach(([re, a1, a2]) => { const m = Object.keys(H.PER).find(k => re.test(k)); if (!m) return; const sv2 = H.SVM[m] || { all: {}, per: {} };
     per.push({ name: short(m), n: H.PER[m].n, lbl: dl(a1, a2), all: rate(sv2.all), per: rate(sv2.per), cnt: sv2.per }); });
-  return { year: year, total: H.all, fpQ: fpQ, fpCat: cat, sv: sv, mun: H.MT, per: per, cars: growthQ(true) };
+  let refN = refRaw && refRaw.total; if (refN) { try { localStorage.setItem('refTotal_v1', String(refN)); } catch (e) {} } else { try { refN = +localStorage.getItem('refTotal_v1') || 0; } catch (e) { refN = 0; } }
+  return { year: year, total: refN || H.all, fpQ: fpQ, fpCat: cat, sv: sv, mun: H.MT, per: per, cars: growthQ(true) };
 }
 
 /* 📗 Excel إثبات الملخص: كل رقم في شرائح الـ PDF/البوربوينت + معادلة إكسل حيّة تحسبه من صفوف الملف المرجعي */
