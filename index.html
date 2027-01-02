@@ -5062,7 +5062,7 @@ const AL_BANDS = { a: { lo: 0, hi: 10, txt: "أقل من 10 ساعات", f: "10"
 let AL_B = "a", AL_SHARE = false;
 /* زر واتساب: نفس PDF التنبيه بس يترسل مشاركة */
 function alShareOpt(base) { const o = Object.assign({}, base || {}); if (AL_SHARE) { o.share = true; o.text = "🚨 تنبيه: بلاغات باقي لها " + AL_BANDS[AL_B].txt + " — " + (U48_MUN || "كل البلديات"); } AL_SHARE = false; return o; }
-function alWhatsApp(k) { if (!CAP.downloads && !navigator.share) { showToast("⚠️ مشاركة PDF غير متاحة هنا"); return; } AL_B = k; AL_SHARE = true; exportU48AlertPDF(); }
+function alWhatsApp(k) { if (!CAP.downloads && !navigator.share) { showToast("⚠️ مشاركة PDF غير متاحة هنا"); return; } AL_B = k; AL_SHARE = true; exportAlertNewPDF(); }
 const inAl = x => { const B = AL_BANDS[AL_B]; return x.act > B.lo && x.act < B.hi; };
 function u48AlertCheck() {
   setTimeout(otEaAuto, 4000);
@@ -5072,7 +5072,7 @@ function u48AlertCheck() {
     const btn = (fn, t, bg, fg) => '<button onclick="AL_B=\'' + k + '\';' + fn + '()" style="float:left;margin-right:6px;padding:5px 12px;border:none;border-radius:8px;background:' + bg + ';color:' + fg + ';font-weight:bold;font-size:14px;cursor:pointer;">' + t + '</button>';
     html += '<div style="background:' + B.bg + ';color:#fff;border-radius:10px;padding:12px 14px;margin:0 0 14px;font-size:16px;' + (k === 'a' ? 'animation:u48blink 1.2s infinite;' : '') + '">' +
       '<b>' + (k === 'a' ? '🚨' : '⚠️') + ' تنبيه: ' + list.length + ' بلاغ باقي له ' + B.txt + '</b> ' +
-      '<button onclick="alWhatsApp(\'' + k + '\')" style="float:left;margin-right:6px;padding:5px 12px;border:none;border-radius:8px;background:#25D366;color:#fff;font-weight:bold;font-size:14px;cursor:pointer;">📤 واتساب (PDF)</button>' + btn('exportU48VerifyPDF', '📄 PDF التحقق (' + list.filter(u48VerifyGroup).length + ')', '#1f3445', '#fff') + btn('exportU48AlertTrackPDF', '📄 PDF تتبع التنبيه', '#fff', B.bg) + btn('exportU48AlertPDF', '📄 PDF التنبيه', '#fff', B.bg) +
+      '<button onclick="alWhatsApp(\'' + k + '\')" style="float:left;margin-right:6px;padding:5px 12px;border:none;border-radius:8px;background:#25D366;color:#fff;font-weight:bold;font-size:14px;cursor:pointer;">📤 واتساب (PDF)</button>' + btn('exportU48AlertTrackPDF', '📄 PDF تتبع التنبيه', '#fff', B.bg) + btn('exportAlertNewPDF', '📄 PDF التنبيه', '#fff', B.bg) +
       list.map(x => '<div style="margin-top:6px;font-size:15px;">' + x.id + ' — ' + (x.emp || '—') + (u48Assigned(x.id) ? ' — المسند إليه: ' + u48Assigned(x.id) : '') + ' — 🔧 ' + contrTxt(x.id) + ' — باقي <b>' + hmTxt(x.act) + '</b></div>').join('') + '</div>'; });
   const otB = (m, t, bg) => '<button onclick="toggleOT(\'' + m + '\')" style="float:left;margin-right:6px;padding:5px 12px;border:2px solid #fff;border-radius:8px;background:' + bg + ';color:#fff;font-weight:bold;font-size:14px;cursor:pointer;">' + t + '</button>';
   const otBtn = otB('x', '🧭 تتبع خطوات المفتوحة — الإدارات الأخرى', '#566573') + otB('c', '🧭 تتبع خطوات المفتوحة — إدارة النظافة', '#0b5345');
@@ -5604,6 +5604,69 @@ function exportU48AlertPDF() {
     st.textContent = '@page { size: A4 portrait; margin: 6mm; }'; const done = () => { st.textContent = ''; window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); setTimeout(done, 120000); }
   document.getElementById('pdfPrintArea').innerHTML = '<div class="pdf-summary">' + h + '</div>';
   setTimeout(function () { printOrPDF("تنبيه_" + AL_BANDS[AL_B].f + "_ساعات.pdf", alShareOpt({ portrait: true })); }, 300);
+}
+/* ====== PDF التنبيه (الشكل الجديد): كل بلاغات التنبيه بدون شروط — مراحل المقاول / المشرف / الحين + مكث كل مرحلة + أكثر مكث + المكرر ======
+   يحفظ كل بلاغ انطبع مع الباقي له وقتها؛ المرة الثانية لو ما زال مفتوح (جديد / قيد التنفيذ / معاد فتحه) ودخل حيز التأخير ← «تم التنبيه عليه وكان حينها متبقي …» */
+const ALX_KEY = 'alxPrinted_v1';
+async function exportAlertNewPDF() {
+  const D = u48Data(), M = storedTableMap || {}, now = Date.now();
+  let SV = {}; try { SV = (await kvGet(ALX_KEY)) || {}; } catch (e) {}
+  const isOpen = id => /^جديد|^قيدالتنفيذ|^معاد/.test(normText((M[id] || {}).simpleStatus || ''));
+  const list = D.rows.filter(x => inAl(x)), seen = new Set(list.map(x => x.id));
+  /* اللي انطبع لها تنبيه قبل وما زالت مفتوحة ودخلت حيز التأخير */
+  const late = [];
+  Object.keys(SV).forEach(id => { if (seen.has(id) || !isOpen(id) || isCarId(id)) return; const r = M[id]; if (!r || !r.targetTs) return;
+    if (typeof u48MunOk === 'function' && !u48MunOk(r)) return;
+    const act = (r.targetTs - now) / 3600000; if (act > 0) return;
+    late.push({ id: id, act: act, emp: r.employee || (r.assigned ? r.assigned + ' (جهة)' : ''), cid: r.cid || '' }); });
+  const all = late.sort((a, b) => a.act - b.act).concat(list.sort((a, b) => a.act - b.act));
+  if (!all.length) { AL_SHARE = false; showToast('⚠️ ما فيه بلاغات في التنبيه'); return; }
+  const PX = '-webkit-print-color-adjust:exact;print-color-adjust:exact;';
+  const h1 = v => Math.round(v * 10) / 10;
+  const stg = x => {
+    const out = [], c = contrInfo(x.id), sp = supInfo(x.id), r = M[x.id] || {};
+    if (c) out.push({ k: 'c', lbl: 'المقاول', name: c.name || '', ts: c.ts, rem: c.rem });
+    if (sp) out.push({ k: 's', lbl: 'تحقق المشرف', ts: sp.ts, rem: sp.rem, stay: sp.stay });
+    out.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    /* مكث المقاول = الباقي لما وصله − الباقي لما وصل المرحلة اللي بعده (أو الباقي الحين لو ما زال عنده) */
+    out.forEach((o, i) => { if (o.stay != null) return; const nx = out[i + 1]; o.stay = nx ? o.rem - nx.rem : o.rem - x.act; if (!nx) o.now = true; });
+    if (sp && sp.verTs) out.push({ k: 'v', lbl: 'بانتظار التحقق ← الجهة', ts: sp.verTs, rem: sp.verRem, stay: sp.verRem - x.act, now: true });
+    else if (out.length && !out[out.length - 1].now) { const L = out[out.length - 1]; out.push({ k: 'n', lbl: 'الحين: ' + (String(r.status || '').trim() || '—'), ts: null, rem: L.rem - L.stay, stay: (L.rem - L.stay) - x.act, now: true }); }
+    if (!out.length) out.push({ k: 'n', lbl: 'الحين: ' + (String(r.status || '').trim() || '—'), ts: null, rem: null, stay: null, now: true });
+    let mx = null; out.forEach(o => { if (o.now || o.stay == null) return; if (!mx || o.stay > mx.stay) mx = o; }); if (mx && mx.stay > 0) mx.max = true;
+    return out;
+  };
+  const B = 'border:1px solid #333;', TD = (v, st, rs) => '<td' + (rs ? ' rowspan="' + rs + '"' : '') + ' style="' + B + 'padding:5px 6px !important;text-align:center;vertical-align:middle;font-size:13px !important;' + (st || '') + '">' + v + '</td>';
+  const th = t => '<th style="background:#1E6B3A !important;color:#fff !important;border:1px solid #333;padding:7px 4px !important;font-size:13.5px !important;' + PX + '">' + t + '</th>';
+  let h = '<table class="alx" style="width:100%;table-layout:fixed;border-collapse:collapse;direction:rtl;"><colgroup><col style="width:4%"><col style="width:15%"><col style="width:19%"><col style="width:16%"><col style="width:11%"><col style="width:13%"><col style="width:22%"></colgroup><thead><tr>' +
+    ['م', 'رقم البلاغ', 'المرحلة', 'وصل في', 'الباقي لما وصل', 'مكث عنده', 'الباقي الآن'].map(th).join('') + '</tr></thead>';
+  all.forEach((x, i) => {
+    const S = stg(x), n = S.length, L = sameCustOpen(x), rs = n + (L.length ? 1 : 0), pv = SV[x.id];
+    const remBg = x.act <= 0 ? '#FADBD8' : x.act < 1 ? '#FADBD8' : x.act < 3 ? '#FDEBD0' : '#FFFFFF', remFg = x.act <= 0 || x.act < 1 ? '#922B21' : x.act < 3 ? '#A04000' : '#111';
+    let remTxt = x.act <= 0 ? 'متأخر ' + h1(-x.act) + ' س' : hmTxt(x.act).replace(/^0 س /, '').replace(' د', ' د');
+    if (x.act <= 0 && pv) remTxt += '<div style="margin-top:6px;padding:5px 6px;border:2px solid #922B21;border-radius:8px;background:#fff !important;color:#922B21 !important;font-size:12px !important;font-weight:bold;line-height:1.5;' + PX + '">تم التنبيه عليه وكان حينها متبقي ' + hmTxt(pv.rem).replace(/^0 س /, '') + '، ولم يعالج ودخل حيز التأخير</div>';
+    h += '<tbody style="page-break-inside:avoid;border-bottom:2.5px solid #222;">';
+    S.forEach((o, k) => {
+      h += '<tr>';
+      if (k === 0) h += TD(i + 1, '', rs) + TD('<span dir="ltr">' + x.id + '</span>', 'font-weight:bold;', rs);
+      h += TD('<b>' + o.lbl + '</b>' + (o.name ? '<span style="display:block;font-size:11.5px !important;color:#1E6B3A;font-weight:normal;">' + o.name + '</span>' : ''), 'text-align:right;') +
+        TD(o.ts ? fmtDateTime(o.ts) : '—') + TD(o.rem == null ? '—' : h1(o.rem) + ' س') +
+        TD(o.stay == null ? '—' : h1(Math.max(0, o.stay)) + ' س' + (o.now ? ' (للآن)' : '') + (o.max ? '<span style="display:block;font-size:11px !important;color:#C0392B;font-weight:bold;">تنبيه: أكثر مكث</span>' : ''),
+          'font-weight:bold;' + (o.max ? 'background:#F5B7B1 !important;color:#922B21 !important;' : 'background:#EAF2EA !important;') + PX);
+      if (k === 0) h += TD(remTxt, 'font-weight:bold;font-size:15px !important;background:' + remBg + ' !important;color:' + remFg + ' !important;' + PX, n);
+      h += '</tr>';
+    });
+    if (L.length) h += '<tr><td colspan="5" style="' + B + 'padding:6px 10px !important;text-align:right;font-size:12.5px !important;background:#FADBD8 !important;color:#641E16 !important;' + PX + '">' +
+      '<span style="display:inline-block;border:2px solid #C0392B;border-radius:999px;padding:0 10px;margin-left:6px;font-weight:bold;color:#C0392B;background:#fff !important;' + PX + '">تنبيه</span> <b>بلاغات مكررة لنفس المبلغ:</b> ' +
+      L.map(o => { const c = contrInfo(o.id), tail = String(o.id).split('-').pop();
+        return '<b>' + tail + '</b> — ' + (o.rec.simpleStatus || o.st || '—') + ' — ' + (c && c.name ? 'عند المقاول: ' + c.name : contrNow(o.id) ? 'عند المقاول الحين' : 'لسه ما وصل لمقاول'); }).join(' &nbsp;•&nbsp; ') + '</td></tr>';
+    h += '</tbody>';
+  });
+  h += '</table>';
+  /* حفظ: كل بلاغ انطبع (اللي عنده وقت) مع الباقي له وقتها — آخر طباعة، بدون تكرار */
+  try { list.forEach(x => { SV[x.id] = { ts: now, rem: x.act }; }); await kvPut(ALX_KEY, SV); } catch (e) {}
+  document.getElementById('pdfPrintArea').innerHTML = '<div class="pdf-summary">' + h + '</div>';
+  setTimeout(function () { printOrPDF('تنبيه_' + AL_BANDS[AL_B].f + '_ساعات.pdf', alShareOpt({ landscape: true })); }, 300);
 }
 /* تقرير التحقق: البلاغ عند جهة (اسم إنجليزي) وكان قبلها «بانتظار التحقق من إجراء الاغلاق» */
 function u48VerifyGroup(x) {
